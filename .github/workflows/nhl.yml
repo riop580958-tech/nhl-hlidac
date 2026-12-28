@@ -9,10 +9,13 @@ concurrency: nhl
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Kontrola golu
-        run: python3 nhl.py
+        run: python3 -u nhl.py
         env:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT: ${{ secrets.TG_CHAT }}
