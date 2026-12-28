@@ -1,5 +1,5 @@
 """Hlídá přepsané a zmizelé góly v NHL. Spouští ho GitHub Actions."""
-import json, os, urllib.request
+import json, os, time, urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -49,17 +49,18 @@ def compare(match, saved, new):
                 phone(f"Změna u gólu: {match}", f'{g["when"]}\nBylo: {g["text"]}\nNově: {new[nid]["text"]}')
         else:
             missing[eid] = missing.get(eid, 0) + 1
-            if missing[eid] < 2:  # může to být jen výpadek dat
+            if missing[eid] < 3:  # může to být jen výpadek dat
                 result[eid] = g
             else:
                 phone(f"Gól zmizel: {match}", f'{g["when"]}: {g["text"]}')
                 missing.pop(eid)
+    for eid, g in new.items():
+        if eid not in old and eid not in used:
+            phone(f"GÓL: {match}", f'{g["when"]}: {g["text"]}')
     return {"goals": result, "missing": missing}
 
 
-def main():
-    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        phone("NHL hlídač", "Test: Telegram funguje.")
+def check():
     try:
         with open(STATE, encoding="utf-8") as f:
             state = json.load(f)
@@ -86,8 +87,18 @@ def main():
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(new_state, f, ensure_ascii=False, sort_keys=True)
     print(f"Sleduji zápasů: {len(current)}, chyb: {failed}")
-    if failed:
-        raise SystemExit(1)
+
+
+def main():
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        phone("NHL hlídač", "Test: hlídám každou minutu.")
+    end = time.time() + 340 * 60  # jeden běh trvá necelých 6 hodin
+    while time.time() < end:
+        try:
+            check()
+        except Exception as e:
+            print("Chyba:", e)
+        time.sleep(60)
 
 
 if __name__ == "__main__":
