@@ -14,7 +14,8 @@ jobs:
       - name: Kontrola golu
         run: python3 nhl.py
         env:
-          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
       - name: Ulozeni stavu
         if: always()
         run: |
@@ -22,4 +23,3 @@ jobs:
           git config user.email "hlidac@users.noreply.github.com"
           git add stav.json || exit 0
           git diff --cached --quiet || (git commit -m stav && git push)
-          
