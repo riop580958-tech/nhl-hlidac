@@ -14,8 +14,10 @@ def get(path):
 
 
 def phone(title, message):
-    body = json.dumps({"topic": os.environ["NTFY_TOPIC"], "title": title, "message": message, "priority": 4})
-    urllib.request.urlopen("https://ntfy.sh/", data=body.encode(), timeout=20)
+    url = f'https://api.telegram.org/bot{os.environ["TG_TOKEN"]}/sendMessage'
+    body = json.dumps({"chat_id": os.environ["TG_CHAT"], "text": f"{title}\n{message}"}).encode()
+    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=20)
 
 
 def read_goals(data):
@@ -56,6 +58,8 @@ def compare(match, saved, new):
 
 
 def main():
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        phone("NHL hlídač", "Test: Telegram funguje.")
     try:
         with open(STATE, encoding="utf-8") as f:
             state = json.load(f)
