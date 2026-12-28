@@ -68,16 +68,27 @@ def check():
         state = {}
     # hrací den se počítá podle New Yorku; bereme dnešek i včerejšek
     today = datetime.now(ZoneInfo("America/New_York")).date()
-    current = {}
+    current, live, active = {}, set(), False
     for day in (today - timedelta(days=1), today):
         for g in get(f"/score/{day}").get("games", []):
-            if g.get("gameState") in {"LIVE", "CRIT", "FINAL", "OFF"}:
+            st = g.get("gameState")
+            if st in {"LIVE", "CRIT", "PRE"}:
+                active = True
+            elif st == "FUT" and g.get("startTimeUTC"):
+                start = datetime.fromisoformat(g["startTimeUTC"].replace("Z", "+00:00"))
+                if -3600 < (start - datetime.now(start.tzinfo)).total_seconds() < 900:
+                    active = True
+            if st in {"LIVE", "CRIT"}:
+                live.add(str(g["id"]))
+            if st in {"LIVE", "CRIT", "FINAL", "OFF"}:
                 current[str(g["id"])] = f'{g["awayTeam"]["abbrev"]} @ {g["homeTeam"]["abbrev"]}'
     new_state, failed = {}, 0
     for gid, match in current.items():
         saved = state.get(gid)
         try:
             goals = read_goals(get(f"/gamecenter/{gid}/play-by-play"))
+            if not saved and gid in live and state:
+                saved = {"goals": {}, "missing": {}}
             new_state[gid] = compare(match, saved, goals) if saved else {"goals": goals, "missing": {}}
         except Exception as e:
             print(match, e)
@@ -87,17 +98,22 @@ def check():
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(new_state, f, ensure_ascii=False, sort_keys=True)
     print(f"Sleduji zápasů: {len(current)}, chyb: {failed}")
+    return active
 
 
 def main():
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        phone("NHL hlídač", "Test: hlídám každou minutu.")
-    end = time.time() + 340 * 60  # jeden běh trvá necelých 6 hodin
+        phone("NHL hlídač", "Test: hlídač běží.")
+    end = time.time() + 340 * 60
+    last_active = 0
     while time.time() < end:
         try:
-            check()
+            if check():
+                last_active = time.time()
         except Exception as e:
             print("Chyba:", e)
+        if time.time() - last_active > 30 * 60:  # nehraje se: skončit
+            break
         time.sleep(60)
 
 
