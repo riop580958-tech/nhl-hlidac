@@ -102,8 +102,6 @@ def check():
 
 
 def main():
-    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        phone("NHL hlídač", "Test: hlídač běží.")
     end = time.time() + 340 * 60
     last_active = 0
     while time.time() < end:
