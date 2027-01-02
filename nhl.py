@@ -23,18 +23,36 @@ def phone(title, message):
 def read_goals(data):
     names = {p["playerId"]: f'{p["firstName"]["default"]} {p["lastName"]["default"]}' for p in data.get("rosterSpots", [])}
     name = lambda i: names.get(i, f"hráč {i}")
+    teams = {data[k]["id"]: data[k]["abbrev"] for k in ("awayTeam", "homeTeam") if k in data}
     goals = {}
     for p in data.get("plays", []):
         per = p.get("periodDescriptor", {})
         if p.get("typeDescKey") != "goal" or per.get("periodType") == "SO":
             continue
         d = p.get("details", {})
-        assists = [name(d[k]) for k in ("assist1PlayerId", "assist2PlayerId") if d.get(k)]
+        minutes, seconds = p.get("timeInPeriod", "0:00").split(":")
         goals[str(p["eventId"])] = {
             "when": f'{per.get("number")}. třetina {p.get("timeInPeriod")}',
-            "text": f'{name(d.get("scoringPlayerId"))} (asistence: {", ".join(assists) or "bez asistence"})',
+            "clock": f'{(per.get("number", 1) - 1) * 20 + int(minutes):02d}:{seconds}',
+            "team": teams.get(d.get("eventOwnerTeamId"), ""),
+            "score": f'{d.get("awayScore", "?")}:{d.get("homeScore", "?")}',
+            "scorer": name(d.get("scoringPlayerId")),
+            "assists": ", ".join(name(d[k]) for k in ("assist1PlayerId", "assist2PlayerId") if d.get(k)) or "bez asistence",
         }
     return goals
+
+
+def people(g):
+    if "scorer" in g:
+        return g["scorer"], g["assists"]
+    scorer, _, rest = g["text"].partition(" (asistence: ")  # starší uložený stav
+    return scorer, rest.removesuffix(")")
+
+
+def send(label, match, g, lines):
+    away, home = match.split(" @ ")
+    head = f'{label} NHL {away} {g.get("score", "-")} {home}'
+    phone(head, f'{g.get("clock", g["when"])} {g.get("team", "")}\n' + "\n".join(lines))
 
 
 def compare(match, saved, new):
@@ -45,18 +63,25 @@ def compare(match, saved, new):
         if nid:
             used.add(nid)
             missing.pop(eid, None)
-            if new[nid]["text"] != g["text"]:
-                phone(f"Změna u gólu: {match}", f'{g["when"]}\nBylo: {g["text"]}\nNově: {new[nid]["text"]}')
+            (scorer, assists), (new_scorer, new_assists) = people(g), people(new[nid])
+            lines = []
+            if scorer != new_scorer:
+                lines.append(f"Střelec: {scorer} → {new_scorer}")
+            if assists != new_assists:
+                lines.append(f"Asistence: {assists} → {new_assists}")
+            if lines:
+                send("❗❗ ZMĚNA", match, new[nid], lines)
         else:
             missing[eid] = missing.get(eid, 0) + 1
             if missing[eid] < 3:  # může to být jen výpadek dat
                 result[eid] = g
             else:
-                phone(f"Gól zmizel: {match}", f'{g["when"]}: {g["text"]}')
+                scorer, assists = people(g)
+                send("❗❗ GÓL ZRUŠEN", match, g, [f"Střelec: {scorer}", f"Asistence: {assists}"])
                 missing.pop(eid)
     for eid, g in new.items():
         if eid not in old and eid not in used:
-            phone(f"GÓL: {match}", f'{g["when"]}: {g["text"]}')
+            send("🚨 GÓL", match, g, [f'Střelec: {g["scorer"]}', f'Asistence: {g["assists"]}'])
     return {"goals": result, "missing": missing}
 
 
@@ -105,12 +130,17 @@ def main():
     end = time.time() + 340 * 60
     last_active = 0
     while time.time() < end:
+        if 9 <= datetime.now(ZoneInfo("Europe/Prague")).hour < 15:  # přes den nehlídat
+            check()
+            break
         try:
             if check():
                 last_active = time.time()
         except Exception as e:
             print("Chyba:", e)
-        if time.time() - last_active > 30 * 60:  # nehraje se: skončit
+        # ruční spuštění běží celou dobu, plánované skončí, když se nehraje
+        manual = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+        if not manual and time.time() - last_active > 30 * 60:
             break
         time.sleep(60)
 
