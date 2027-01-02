@@ -1,5 +1,5 @@
 """Hlídá přepsané a zmizelé góly v NHL. Spouští ho GitHub Actions."""
-import json, os, time, urllib.request
+import json, os, time, urllib.error, urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -13,11 +13,29 @@ def get(path):
         return json.load(r)
 
 
+CHAT = {}
+
+
 def phone(title, message):
     url = f'https://api.telegram.org/bot{os.environ["TG_TOKEN"]}/sendMessage'
-    body = json.dumps({"chat_id": os.environ["TG_CHAT"], "text": f"{title}\n{message}"}).encode()
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-    urllib.request.urlopen(req, timeout=20)
+    for _ in range(5):
+        chat = CHAT.get("id") or os.environ["TG_CHAT"].strip()
+        body = json.dumps({"chat_id": chat, "text": f"{title}\n{message}"}).encode()
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req, timeout=20)
+            return
+        except urllib.error.HTTPError as e:
+            info = json.load(e)
+            extra = info.get("parameters", {})
+            if "migrate_to_chat_id" in extra:  # skupina dostala nové číslo
+                CHAT["id"] = extra["migrate_to_chat_id"]
+                print("Nastav v GitHubu TG_CHAT na:", CHAT["id"])
+            elif "retry_after" in extra:  # moc zpráv najednou: počkat
+                time.sleep(extra["retry_after"] + 1)
+            else:
+                raise RuntimeError(f'Telegram: {info.get("description")}')
+    raise RuntimeError("Telegram: zprávu se nepodařilo odeslat")
 
 
 def read_goals(data):
